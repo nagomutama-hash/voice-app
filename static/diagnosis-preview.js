@@ -311,8 +311,18 @@
             root.TypeReview?.capture(data.diagnosis);
             if(!history.persisted)document.getElementById('fiveStorageStatus').hidden=false;
             if(!history.persisted)document.getElementById('fiveStorageStatus').textContent='このブラウザでは履歴を保存できません。今回はページを開いている間だけ比較します。';
-            panel.scrollIntoView({behavior:'smooth',block:'start'});
             return Boolean(compare(d,last));
+        },
+        showResult(){
+            // Wait until the caller has hidden the processing indicator and audio player.
+            // Those layout changes can invalidate a smooth scroll started inside render().
+            root.requestAnimationFrame(()=>root.requestAnimationFrame(()=>{
+                if(!panel||panel.classList.contains('hidden')||document.getElementById('recordBtn').disabled)return;
+                const target=panel.querySelector('.five-radar-card')||panel;
+                target.setAttribute('tabindex','-1');
+                target.focus({preventScroll:true});
+                target.scrollIntoView({behavior:'instant',block:'start'});
+            }));
         },
     };
 })(globalThis);

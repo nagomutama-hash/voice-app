@@ -1100,6 +1100,7 @@
             <div class="status-row">
                 <span class="rec-dot" id="recDot"></span>
                 <span id="statusText" role="status" aria-live="polite">ボタンを押して7秒ほど話してください</span>
+                <button id="viewResultsBtn" class="mic-retry-btn hidden" type="button">診断結果を見る</button>
                 <span class="record-hint">&#9201; 推奨：5〜10秒（20秒で自動停止します）</span>
             </div>
             <p id="audioPreviewLabel" class="hidden">録音内容の確認（診断結果と対応する音声は、結果欄で聴けます）</p>
@@ -1247,7 +1248,7 @@
 <script src="/static/result-experience.js?v=20261005-zoom-request"></script>
 <script src="/static/audio-comparison.js"></script>
 <script src="/static/supplement-comments.js?v=20261005-supplement1"></script>
-<script src="/static/diagnosis-preview.js?v=20261006-types-guide"></script>
+<script src="/static/diagnosis-preview.js?v=20261129-result-scroll"></script>
 <script src="/static/preview-navigation.js"></script>
 <script>
 // ===== 状態管理 =====
@@ -1311,6 +1312,7 @@ function trackEvent(name, params = {}) {
 
 function setRecordingState(state) {
     recordingState = state;
+    if (state !== 'idle') document.getElementById('viewResultsBtn').classList.add('hidden');
     if (FIVE_METRIC_PREVIEW) FiveMetricUI.setPlaybackBusy?.(state !== 'idle');
     recordBtn.disabled = state !== 'idle';
     micRetryBtn.disabled = state !== 'idle';
@@ -1489,6 +1491,7 @@ function updateTimer() {
 // ===== 録音完了後の処理 =====
 async function onRecordingStop() {
     const generation = recordingGeneration;
+    let resultReady = false;
     clearTimeout(autoStopTimer);
     clearInterval(timerInterval);
     RecordingSupport.stopStream(mediaRecorder?.stream);
@@ -1527,6 +1530,7 @@ async function onRecordingStop() {
         }
         recordedChunks=[];
         setStatus('診断が完了しました');
+        resultReady = true;
     } catch (err) {
         if (generation !== recordingGeneration) return;
         setStatus('診断エラー: ' + err.message);
@@ -1535,11 +1539,16 @@ async function onRecordingStop() {
         if (generation === recordingGeneration) {
             analyzingEl.classList.remove('show');
             setRecordingState('idle');
+            if (FIVE_METRIC_PREVIEW && resultReady) {
+                document.getElementById('viewResultsBtn').classList.remove('hidden');
+                FiveMetricUI.showResult?.();
+            }
         }
     }
 }
 
 function setStatus(msg) { statusText.textContent = msg; }
+document.getElementById('viewResultsBtn').addEventListener('click', () => FiveMetricUI.showResult?.());
 
 // ===== WebM → WAV 変換 =====
 async function convertToWav(blob) {

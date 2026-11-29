@@ -132,6 +132,21 @@ function previewHarness(confirmed=true){
     h.run('mediaRecorder={mimeType:"audio/mp4",stream:{getTracks:()=>[]}}; recordedChunks=[new Blob(["voice"])];convertToWav=async()=>new Blob(["wav"]);');
     return {...h,received};
 }
+test('result navigation waits for idle controls and cleared temporary audio; failure does not navigate',async()=>{
+    const h=previewHarness();let navigations=0;
+    h.context.FiveMetricUI.showResult=()=>{
+        navigations++;
+        assert.equal(h.run('recordingState'),'idle');
+        assert.equal(h.elements.recordBtn.disabled,false);
+        assert.equal(h.run('recordingUrl'),null);
+        assert.equal(h.elements.audioPlayer.src,undefined);
+    };
+    h.run('uploadAndAnalyze=async()=>({diagnosis:{measurement_version:"m",calibration_version:"c",prompt_id:"p"}})');
+    await h.run('onRecordingStop()');assert.equal(navigations,1);
+    h.run('uploadAndAnalyze=async()=>{throw Error("network")};recordedChunks=[new Blob(["again"])];');
+    await h.run('onRecordingStop()');assert.equal(navigations,1);
+});
+
 test('only successful preview analysis passes the original audio to the result',async()=>{
     const h=previewHarness();h.run('uploadAndAnalyze=async()=>({diagnosis:{measurement_version:"m",calibration_version:"c",prompt_id:"p"}})');
     await h.run('onRecordingStop()');assert.equal(h.received.length,1);assert.equal(await h.received[0].blob.text(),'voice');
