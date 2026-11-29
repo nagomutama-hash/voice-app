@@ -1105,6 +1105,7 @@
             </div>
             <p id="audioPreviewLabel" class="hidden">録音内容の確認（診断結果と対応する音声は、結果欄で聴けます）</p>
             <audio id="audioPlayer" controls class="hidden"></audio>
+            <div id="recordingDiagnostic" class="hidden"><p id="recordingDiagnosticText"></p><a id="recordingDownload">確認用に録音ファイルを保存する</a><p>音声は自動送信されません。保存したファイルを共有するかどうかは、ご自身でお選びください。</p></div>
             <p id="inAppHelp" class="mic-error-note hidden">アプリ内の画面では録音できない場合があります。<a href="/help/microphone" target="_blank" rel="noopener">Safari・Chromeで開く方法を見る</a></p>
 
             <!-- マイクエラー時のヘルプ -->
@@ -1342,6 +1343,8 @@ async function showMicError(err, stage, generation = recordingGeneration) {
 
 async function startRecording() {
     if (recordingState !== 'idle') return;
+    document.getElementById('recordingDiagnostic').classList.add('hidden');
+    document.getElementById('recordingDownload').removeAttribute('href');
     audioPlayer.pause?.();
     audioPlayer.classList.add('hidden');
     document.getElementById('audioPreviewLabel').classList.add('hidden');
@@ -1538,6 +1541,13 @@ async function onRecordingStop() {
     } catch (err) {
         if (generation !== recordingGeneration) return;
         setStatus('診断エラー: ' + err.message);
+        if (err.code === 'audio_decode_failed') {
+            document.getElementById('recordingDiagnosticText').textContent = `録音の確認情報：${blob.size}バイト ／ ${blob.type || '形式不明'} ／ データ${recordedChunks.length}件`;
+            const download = document.getElementById('recordingDownload');
+            download.href = recordingUrl;
+            download.download = 'voice-recording-check.' + (blob.type.includes('mp4') ? 'm4a' : blob.type.includes('ogg') ? 'ogg' : 'webm');
+            document.getElementById('recordingDiagnostic').classList.remove('hidden');
+        }
         trackEvent('analysis_failed', { error_code: err.code || 'client_error', app_version: 'v2-recording-recovery-1' });
     } finally {
         if (generation === recordingGeneration) {
@@ -1560,10 +1570,10 @@ async function convertToWav(blob) {
     if (!Context) throw new Error('SafariまたはChromeで録音し直してください。');
     const audioCtx = new Context();
     try {
-        if (!blob.size) throw new Error('録音データを保存できませんでした。もう一度録音してください。');
+        if (!blob.size) { const error = new Error('録音データを保存できませんでした。もう一度録音してください。'); error.code='audio_decode_failed'; throw error; }
         let audioBuf;
         try { audioBuf = await audioCtx.decodeAudioData(await blob.arrayBuffer()); }
-        catch (_) { throw new Error('録音した音声を読み取れませんでした。ページを再読み込みして録音し直してください。続く場合は、マイクの接続とChromeの更新をご確認ください。'); }
+        catch (_) { const error = new Error('録音した音声を読み取れませんでした。下の「録音の確認情報」を玉井までお知らせください。'); error.code='audio_decode_failed'; throw error; }
         if (audioBuf.duration < 5) throw new Error('録音が短すぎます。5〜10秒ほど話してから止めてください。');
         return encodeWav(audioBuf);
     } finally { await audioCtx.close(); }
