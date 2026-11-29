@@ -1366,6 +1366,7 @@ async function startRecording() {
             mediaRecorder.onstop = null;
             mediaRecorder.ondataavailable = null;
             stopRecording();
+            RecordingSupport.stopStream(stream);
             await showMicError(e.error || e, 'recording', generation);
             if (generation === recordingGeneration) setRecordingState('idle');
         };
@@ -1377,12 +1378,14 @@ async function startRecording() {
                 mediaRecorder.onstop = null;
                 mediaRecorder.ondataavailable = null;
                 stopRecording();
+                RecordingSupport.stopStream(stream);
                 recordedChunks = [];
                 setRecordingState('idle');
                 setStatus('マイクとの接続が切れました。接続を確認して、もう一度録音してください。');
             }, { once: true });
         }
-        mediaRecorder.start(100);
+        // This short recording is consumed only after stop; keep one complete container.
+        mediaRecorder.start();
 
         startTime = Date.now();
         timerInterval = setInterval(updateTimer, 200);
@@ -1457,8 +1460,9 @@ function stopRecording() {
         if (mediaRecorder && mediaRecorder.state !== 'inactive') mediaRecorder.stop();
     } catch (error) {
         recordingAborted = true;
+        RecordingSupport.stopStream(mediaRecorder?.stream);
         showMicError(error, 'stop', generation).finally(() => { if (generation === recordingGeneration) setRecordingState('idle'); });
-    } finally { RecordingSupport.stopStream(mediaRecorder?.stream); }
+    }
 }
 stopBtn.addEventListener('click', stopRecording);
 window.addEventListener('pagehide', () => {
@@ -1556,7 +1560,10 @@ async function convertToWav(blob) {
     if (!Context) throw new Error('SafariまたはChromeで録音し直してください。');
     const audioCtx = new Context();
     try {
-        const audioBuf = await audioCtx.decodeAudioData(await blob.arrayBuffer());
+        if (!blob.size) throw new Error('録音データを保存できませんでした。もう一度録音してください。');
+        let audioBuf;
+        try { audioBuf = await audioCtx.decodeAudioData(await blob.arrayBuffer()); }
+        catch (_) { throw new Error('録音した音声を読み取れませんでした。ページを再読み込みして録音し直してください。続く場合は、マイクの接続とChromeの更新をご確認ください。'); }
         if (audioBuf.duration < 5) throw new Error('録音が短すぎます。5〜10秒ほど話してから止めてください。');
         return encodeWav(audioBuf);
     } finally { await audioCtx.close(); }

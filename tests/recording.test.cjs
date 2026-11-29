@@ -55,9 +55,23 @@ test('double click acquires only one stream; stop blocks new recording while pro
     resolve(recorder.stream);await first;
     assert.equal(h.run('recordingState'),'recording');
     h.run('stopRecording()');await h.run('startRecording()');
-    assert.equal(requests,1);assert.equal(stopped,1);
+    assert.equal(requests,1);assert.equal(stopped,0);
     assert.equal(h.run('recordingState'),'processing');
 });
+test('normal stop waits for final data before releasing microphone or decoding', async()=>{
+    let released=false,startArgs;
+    const stream={getTracks:()=>[{stop(){released=true}}]};
+    const recorder={state:'inactive',mimeType:'audio/webm',stream,start(...args){startArgs=args;this.state='recording'},stop(){this.state='inactive'}};
+    const h=harness({acquireMicrophone:async()=>stream,createRecorder:()=>recorder});
+    await h.run('startRecording()');assert.deepEqual(startArgs,[]);
+    h.run('stopRecording()');assert.equal(released,false);
+    recorder.ondataavailable({data:new Blob(['final audio'])});
+    h.context.inspectBlob=async blob=>{assert.equal(released,true);assert.equal(await blob.text(),'final audio');throw Error('end test before upload')};
+    h.run('convertToWav=inspectBlob');
+    await h.run('onRecordingStop()');assert.equal(released,true);
+    assert.equal(h.run('recordingState'),'idle');
+});
+
 test('constructor failure releases microphone and restores retry', async () => {
     let stopped=0;
     const h=harness({acquireMicrophone:async()=>({getTracks:()=>[{stop(){stopped++}}]}),
